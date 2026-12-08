@@ -25,7 +25,7 @@ SELECT fi.book_id   AS book_id,
        fo.name      AS folder_name,
        fi.filename  AS filename,
        {size} AS size,
-       fi.ext       AS ext,
+       {ext} AS ext,
        bi.title     AS title,
        bi.author    AS author,
        bi.firstauthor AS firstauthor,
@@ -51,6 +51,14 @@ def files_sql(caps):
     parts = {name: ('bi.%s' % name if name in book_columns else 'NULL')
              for name in OPTIONAL_BOOK_COLUMNS}
     parts['size'] = 'fi.size' if caps.has_file_size else 'NULL'
+    # Newer firmware keeps the extension on ``files``; older firmware (schema
+    # 31, for one) has it only on ``books_impl``.
+    if 'ext' in caps.cols.get('files', ()):
+        parts['ext'] = 'fi.ext'
+    elif 'ext' in book_columns:
+        parts['ext'] = 'bi.ext'
+    else:
+        parts['ext'] = 'NULL'
     return FILES_SQL.format(**parts)
 
 SETTINGS_SQL = """

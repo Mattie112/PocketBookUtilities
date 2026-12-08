@@ -277,6 +277,40 @@ class TestOlderBooksImpl(IdentityTestCase):
         self.assertTrue(any(r.first_author_letter for r in index.rows))
 
 
+class TestExtensionColumn(IdentityTestCase):
+    """Schema 31 keeps the extension on ``books_impl``, not ``files`` (#20)."""
+
+    def drop_files_ext(self, add_books_impl_ext):
+        conn = sqlite3.connect(self.db_path)
+        try:
+            conn.execute('DROP INDEX IF EXISTS file_ext')
+            conn.execute('ALTER TABLE files DROP COLUMN ext')
+            if add_books_impl_ext:
+                conn.execute('ALTER TABLE books_impl ADD COLUMN ext TEXT')
+                conn.execute("UPDATE books_impl SET ext = 'from-books-impl'")
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_files_ext_is_read_when_present(self):
+        _conn, caps, index = self.load()
+        self.assertIn('fi.ext', identity.files_sql(caps))
+        self.assertTrue(all(r.ext for r in index.rows))
+
+    def test_falls_back_to_books_impl_ext(self):
+        self.drop_files_ext(add_books_impl_ext=True)
+        _conn, caps, index = self.load()
+        self.assertNotIn('fi.ext', identity.files_sql(caps))
+        self.assertTrue(len(index))
+        self.assertEqual({r.ext for r in index.rows}, {'from-books-impl'})
+
+    def test_no_ext_column_anywhere(self):
+        self.drop_files_ext(add_books_impl_ext=False)
+        _conn, caps, index = self.load()
+        self.assertTrue(len(index))
+        self.assertTrue(all(r.ext is None for r in index.rows))
+
+
 class TestSingleBookFolder(unittest.TestCase):
     """Every book in one folder must not make that folder the root."""
 
