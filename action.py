@@ -45,6 +45,7 @@ class PocketBookUtilitiesAction(InterfaceAction):
         self.device = None
         self._checked_reader = None
         self._sync_running = False
+        self._setup_open = False
         self.menu = QMenu(self.gui)
         self.menu.aboutToShow.connect(self.rebuild_menus)
         icon = self._load_icon()
@@ -85,8 +86,32 @@ class PocketBookUtilitiesAction(InterfaceAction):
         # emitted device_metadata_available before we could subscribe, so
         # look for one directly as well.
         from qt.core import QTimer
-        QTimer.singleShot(2000, self._catch_up_with_device)
+        QTimer.singleShot(2000, self._after_startup)
         self.rebuild_menus()
+
+    def _after_startup(self):
+        # In this order: with a reader attached, its own setup is the one
+        # that matters.
+        self._catch_up_with_device()
+        self.guarded('Setup failed', self._first_start_setup)
+
+    def _first_start_setup(self):
+        """Open setup once after installing, without waiting for a reader.
+
+        Columns only load when calibre restarts, so creating them now means
+        the first sync does not have to wait for that. Only ever once: the
+        user may have closed it on purpose.
+        """
+        prefs = config_mod.plugin_prefs()
+        if prefs.get('setup_offered'):
+            return
+        prefs['setup_offered'] = True
+        if self.device is not None:
+            return
+        if config_mod.known_devices(self.gui.current_db):
+            debug('this library is already set up; not offering setup')
+            return
+        self.run_setup_wizard()
 
     def _catch_up_with_device(self):
         if self.device is not None:
@@ -124,7 +149,10 @@ class PocketBookUtilitiesAction(InterfaceAction):
             self._check_previous_write()
         settings = self.settings()
         if not settings.get('configured'):
-            self.run_setup_wizard()
+            # With setup already open, run_setup_wizard picks this reader up
+            # once that closes, rather than stacking a second dialog on it.
+            if not self._setup_open:
+                self.run_setup_wizard()
             return
         # Deferred so the connect signal returns at once, and so a device
         # that was already plugged in does not sync before the window is up.
@@ -252,6 +280,7 @@ class PocketBookUtilitiesAction(InterfaceAction):
 
         self.menu.addSeparator()
         add('Set &up columns…', self.setup_columns)
+        add('Run setup a&gain…', self.run_setup)
         add('&Customize this plugin…', self.show_configuration)
 
     # -- helpers -------------------------------------------------------
@@ -329,7 +358,23 @@ class PocketBookUtilitiesAction(InterfaceAction):
                 if (mapping.get(spec.field) or '').lstrip('#')
                 not in existing}
 
+    def run_setup(self):
+        self.guarded('Setup failed', self.run_setup_wizard)
+
     def run_setup_wizard(self):
+        """Show setup for the connected reader, or the part needing none."""
+        had_device = self.device is not None
+        self._setup_open = True
+        try:
+            self._show_setup_wizard()
+        finally:
+            self._setup_open = False
+        if (not had_device and self.device is not None
+                and not self.settings().get('configured')):
+            debug('a reader was connected while setup was open')
+            self.run_setup_wizard()
+
+    def _show_setup_wizard(self):
         from calibre.gui2 import gprefs
         from calibre_plugins.pocketbook_utilities import toolbar
 
@@ -340,12 +385,15 @@ class PocketBookUtilitiesAction(InterfaceAction):
                 self.gui.library_view.model().db,
                 only_fields=self._fields_needing_columns())
             preview = columns_mod.describe_plan(planned)
+            ready = all(item.action == 'reuse' for item in planned)
         except Exception as err:
             debug('could not work out the column plan: %s' % err)
             preview = ''
+            ready = False
         wizard = SetupWizard(self.gui, device, self._create_columns,
                              needs_toolbar_button=needs_button,
-                             column_preview=preview)
+                             column_preview=preview,
+                             columns_ready=ready)
         if not wizard.exec():
             return
         if wizard.wants_toolbar_button:

@@ -66,4 +66,5 @@ Every forced action still shows the review dialog before writing anything.
 | Item | What it does |
 |---|---|
 | **Set up columns…** | Creates the custom columns. Safe to run again; it reuses what it made before. |
+| **Run setup again…** | Opens the setup dialog: for the connected reader, or only the columns and toolbar button when there is none. |
 | **Customize this plugin…** | Opens the settings dialog. Same as Preferences → Plugins → PocketBook Utilities → Customize. |

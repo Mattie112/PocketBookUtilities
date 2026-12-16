@@ -59,7 +59,8 @@ commit what comes out.
 | File | Shows |
 |---|---|
 | `review.png` | The review dialog: changes in both directions, an already-applied pair, an unticked weak match |
-| `wizard.png` | The first-run setup dialog with its column preview |
+| `first-start.png` | The setup dialog shown after installing, without a reader |
+| `wizard.png` | The setup dialog for a connected reader, with its column preview |
 | `settings-device.png` | The settings dialog, Device tab |
 | `settings-sync.png` | The settings dialog, Sync tab |
 | `menu.png` | The toolbar menu with the *Send to device* submenu beside it |

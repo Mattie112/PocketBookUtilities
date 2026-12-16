@@ -200,6 +200,11 @@ def shoot_wizard(app):
     grab(wizard, 'wizard.png', (640, 516))
     wizard.deleteLater()
 
+    wizard = SetupWizard(None, None, lambda: '7 columns created',
+                         needs_toolbar_button=True, column_preview=preview)
+    grab(wizard, 'first-start.png', (640, 460))
+    wizard.deleteLater()
+
 
 def shoot_settings(app):
     """The settings dialog needs a library to read its column list from."""
@@ -312,7 +317,7 @@ def shoot_menu(app):
     for name in ('sync_now', 'sync_selected', 'forced_sync', 'push_metadata',
                  'show_device_info', 'show_device_only', 'check_database',
                  'backup_now', 'restore_backup', 'verify_write',
-                 'setup_columns', 'show_configuration'):
+                 'setup_columns', 'run_setup', 'show_configuration'):
         setattr(stand_in, name, lambda *a, **k: None)
 
     Action.rebuild_menus(stand_in)
