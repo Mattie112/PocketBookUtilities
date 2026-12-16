@@ -1,4 +1,4 @@
-"""The plugin must never end up loaded but unreachable.
+"""The setup wizard offers a button only when there is none anywhere.
 
 calibre's default toolbar layout contains built-in actions only, so a plugin
 installed from the command line -- or a toolbar reset to defaults -- leaves
@@ -53,6 +53,27 @@ class TestReachability(unittest.TestCase):
     def test_a_user_who_moved_it_to_a_menu_is_not_nagged(self):
         prefs = FakePrefs(**{'action-layout-menubar': ('Something', NAME)})
         self.assertTrue(toolbar.is_reachable(prefs))
+
+    def test_a_button_on_any_layout_counts(self):
+        """The Optional toolbar (toolbar-child) was once overlooked."""
+        for location in ('toolbar', 'toolbar-device', 'toolbar-child',
+                         'searchbar', 'menubar', 'menubar-device',
+                         'context-menu', 'context-menu-device',
+                         'context-menu-split',
+                         'context-menu-cover-browser'):
+            with self.subTest(location=location):
+                key = 'action-layout-' + location
+                prefs = FakePrefs(**{key: (NAME,)})
+                self.assertEqual(toolbar.placements(prefs), [key])
+
+    def test_every_layout_calibre_knows_is_checked(self):
+        try:
+            from calibre.gui2.actions import InterfaceAction
+            locations = InterfaceAction.all_locations
+        except (ImportError, AttributeError):
+            self.skipTest('needs calibre')
+        for location in locations:
+            self.assertIn('action-layout-' + location, toolbar.layout_keys())
 
     def test_a_missing_layout_key_does_not_raise(self):
         prefs = FakePrefs()

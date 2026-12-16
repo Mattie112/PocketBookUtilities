@@ -31,13 +31,12 @@ plugin ever appears there on its own. Loading a plugin through the GUI offers
 to add a button; `calibre-customize -a` does not, and resetting the toolbars
 to their defaults removes it again.
 
-The plugin checks for this at startup. If it cannot find itself on any
-toolbar, menu bar or context menu, it offers to add the button and rebuilds
-the toolbars straight away. Accept the offer, or place it yourself under
-**Preferences → Toolbars & menus**.
+If the button is missing, the first-run setup dialog below offers to add it and
+rebuilds the toolbars straight away. You can also place it yourself at any time
+under **Preferences → Toolbars & menus**.
 
-If you deliberately moved the button into a menu, the plugin sees it there and
-stops offering.
+If you put the button somewhere else, such as the optional toolbar or a menu,
+the plugin sees it there and does not offer another one.
 
 ## First run
 
