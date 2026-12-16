@@ -40,9 +40,29 @@ the plugin sees it there and does not offer another one.
 
 ## First run
 
-The first time a reader is connected, a setup dialog appears. It shows the
-device it found, the database path and the schema version, then a preview of
-the columns it wants to create.
+Setup comes in two steps, so the columns are ready before you connect a reader.
+
+### After installing
+
+The first time calibre starts with the plugin, a setup dialog offers to create
+the custom columns and, if it is missing, to add the toolbar button. No reader
+is needed.
+
+![The setup dialog after installing](https://raw.githubusercontent.com/Mattie112/PocketBookUtilities/main/docs/screenshots/first-start.png)
+
+It opens by itself only once, even if you cancel it. To get it back, use **Run
+setup again** in the plugin's menu. It is skipped if the library is already set
+up for a reader.
+
+Creating columns needs a calibre restart to take effect, and the plugin says
+so. Until you restart, the columns exist but calibre has not loaded them.
+
+### When you connect a reader
+
+The first time a reader is connected, a second dialog appears. It shows the
+device it found, the database path and the schema version. If the columns were
+made in the first step, it says so and you only have to press **Continue**.
+Otherwise it previews the columns it wants to create.
 
 ![The first-run setup dialog](https://raw.githubusercontent.com/Mattie112/PocketBookUtilities/main/docs/screenshots/wizard.png)
 
@@ -54,16 +74,14 @@ Three checkboxes:
 | Back up the device database before anything else | on |
 | Show me what would change, without writing anything | on |
 
-and three buttons:
+and, when there are columns to create, three buttons:
 
 * **Create columns and continue** — makes the custom columns, then runs the
   dry run. This is the normal choice.
 * **Continue without creating columns** — for when you want to map the fields
   to columns you already have, on the Columns tab of the settings.
-* **Cancel** — nothing happens, and the dialog comes back next time.
-
-Creating columns needs a calibre restart to take effect, and the plugin says
-so. Until you restart, the columns exist but calibre has not loaded them.
+* **Cancel** — nothing happens, and the dialog comes back the next time you
+  connect the reader.
 
 ## After setup
 

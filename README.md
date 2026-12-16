@@ -128,10 +128,14 @@ dialog on first run offers to add one.
 
 ## First run
 
-Connect the reader and a setup dialog appears. Press **Set up columns** to
-create the custom columns, then restart calibre so they load. (Syncing is
-blocked until you do, with a message saying which columns it's waiting for.)
-Then use **Sync now (review changes)**.
+The first time calibre starts with the plugin, a setup dialog appears. Press
+**Create columns** to make the custom columns, then restart calibre so they
+load. (Syncing is blocked until you do, with a message saying which columns
+it's waiting for.) It opens by itself only once; **Run setup again** in the
+plugin's menu brings it back.
+
+Then connect the reader. A second dialog offers a backup and shows what a
+first sync would change. After that, use **Sync now (review changes)**.
 
 Nothing is written until you've seen the list of proposed changes and pressed
 *Apply selected*. That stays true unless you turn on one of the automatic

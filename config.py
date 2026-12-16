@@ -24,6 +24,9 @@ SCHEMA_VERSION = 1
 PLUGIN_DEFAULTS = {
     'debug': False,
     'backup_keep': 10,
+    #: Setup has opened by itself once. It never does so again without a
+    #: reader, whatever the user answered.
+    'setup_offered': False,
     'schema': SCHEMA_VERSION,
 }
 

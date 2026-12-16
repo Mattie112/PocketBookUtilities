@@ -500,38 +500,67 @@ class MetadataReviewDialog(CheckTableDialog):
 
 
 class SetupWizard(QDialog):
-    """Shown once per device: explains what the plugin does, then sets it up."""
+    """Explains what the plugin does, then sets it up.
+
+    Shown once per device. With *device* ``None`` it is the version shown
+    after installing: only the columns and the button, since a backup and a
+    dry run need a reader.
+
+    With *columns_ready* every column is already there, usually because that
+    first step made them, so the dialog does not talk about creating any.
+    """
 
     def __init__(self, parent, device, on_setup_columns,
-                 needs_toolbar_button=False, column_preview=''):
+                 needs_toolbar_button=False, column_preview='',
+                 columns_ready=False):
         QDialog.__init__(self, parent)
         self.device = device
         self.on_setup_columns = on_setup_columns
         self.columns_done = False
         self.needs_toolbar_button = needs_toolbar_button
         self.column_preview = column_preview
+        self.columns_ready = columns_ready
 
         self.setWindowTitle('Set up PocketBook Utilities')
         layout = QVBoxLayout(self)
 
         intro = QTextBrowser()
         intro.setOpenExternalLinks(False)
+        if device is None:
+            heading = (
+                '<h3>PocketBook Utilities is installed</h3>'
+                '<p>No reader is needed for this step. When you connect your '
+                'PocketBook, the plugin shows you what a first sync would '
+                'change.</p>')
+        else:
+            heading = (
+                '<h3>A PocketBook was detected</h3>'
+                '<p><b>%s</b><br/>Database: %s (schema version %s)</p>'
+                % (device.device_name or 'PocketBook',
+                   device.db_path, device.caps.db_version))
+        if columns_ready:
+            create_text = 'Continue'
+            about_columns = (
+                '<p>The custom columns it needs are already in this library, '
+                'so there is nothing to create. You can change which column '
+                'holds what on the Columns tab of the plugin settings.</p>')
+        else:
+            create_text = ('Create columns' if device is None
+                           else 'Create columns and continue')
+            about_columns = (
+                '<p>It needs a few custom columns to put that information '
+                'in. <b>%s</b> makes all of them in one go, and reuses any '
+                'it created before. Your own columns are left alone.</p>'
+                % create_text)
         intro.setHtml(
-            '<h3>A PocketBook was detected</h3>'
-            '<p><b>%s</b><br/>Database: %s (schema version %s)</p>'
+            heading +
             '<p>This plugin can keep your reading status, reading position, '
             'progress, favourites and collections in step between the reader '
-            'and calibre.</p>'
-            '<p>It needs a few custom columns to put that information in. '
-            '<b>Create columns and continue</b> makes all of them in one '
-            'go, and reuses any it created before. Your own columns are '
-            'left alone.</p>'
-            % (device.device_name or 'PocketBook',
-               device.db_path, device.caps.db_version))
+            'and calibre.</p>' + about_columns)
         intro.setMaximumHeight(200)
         layout.addWidget(intro)
 
-        if column_preview:
+        if column_preview and not columns_ready:
             preview = QPlainTextEdit(column_preview)
             preview.setReadOnly(True)
             preview.setMinimumHeight(150)
@@ -557,11 +586,13 @@ class SetupWizard(QDialog):
         self.backup_box = QCheckBox(
             'Back up the device database before anything else')
         self.backup_box.setChecked(True)
+        self.backup_box.setVisible(device is not None)
         layout.addWidget(self.backup_box)
 
         self.dry_run_box = QCheckBox(
             'Show me what would change, without writing anything')
         self.dry_run_box.setChecked(True)
+        self.dry_run_box.setVisible(device is not None)
         layout.addWidget(self.dry_run_box)
 
         layout.addStretch(1)
@@ -571,13 +602,14 @@ class SetupWizard(QDialog):
         # will do.
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         self.create_button = buttons.addButton(
-            'Create columns and continue',
+            create_text,
             QDialogButtonBox.ButtonRole.AcceptRole)
         self.skip_button = buttons.addButton(
             'Continue without creating columns',
             QDialogButtonBox.ButtonRole.AcceptRole)
         self.create_button.setDefault(True)
         self.create_button.setToolTip(
+            'Uses the columns this library already has.' if columns_ready else
             'Creates every custom column the plugin needs, reusing any it '
             'already made before. Your other columns are left alone.')
         self.skip_button.setToolTip(
@@ -585,15 +617,21 @@ class SetupWizard(QDialog):
             'on the Columns tab of the plugin settings.')
         self.create_button.clicked.connect(self._create_and_accept)
         self.skip_button.clicked.connect(self.accept)
+        # Nothing to skip when the columns exist; and with no reader and no
+        # button to add, skipping is just Cancel.
+        self.skip_button.setVisible(
+            not columns_ready
+            and (device is not None or needs_toolbar_button))
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
-        self.resize(QSize(620, 440))
+        self.resize(QSize(620, 300 if columns_ready else 440))
 
     def _create_and_accept(self):
         text = self.on_setup_columns()
         self.columns_done = True
         self.result_label.setText(text)
-        QMessageBox.information(self, 'Column setup', text)
+        if not self.columns_ready:
+            QMessageBox.information(self, 'Column setup', text)
         self.accept()
 
     @property
@@ -603,8 +641,8 @@ class SetupWizard(QDialog):
 
     @property
     def wants_backup(self):
-        return self.backup_box.isChecked()
+        return self.device is not None and self.backup_box.isChecked()
 
     @property
     def wants_dry_run(self):
-        return self.dry_run_box.isChecked()
+        return self.device is not None and self.dry_run_box.isChecked()
