@@ -123,8 +123,8 @@ calibre-customize -a "PocketBook Utilities v0.0.5.zip"
 ```
 
 Installing this way registers the plugin but won't add a toolbar button,
-because calibre's default toolbar only contains built-in actions. The plugin
-notices and offers to add one on startup.
+because calibre's default toolbar only contains built-in actions. The setup
+dialog on first run offers to add one.
 
 ## First run
 
@@ -234,9 +234,9 @@ also an *Eject automatically after writing* option on the Device tab.
 ## Troubleshooting
 
 **No toolbar button.** calibre's default toolbar only holds built-in actions,
-and resetting toolbars to defaults removes any plugin button. The plugin
-offers to add one on startup, or add it under Preferences, Toolbars & menus,
-to both *The main toolbar* and *The main toolbar when a device is connected*.
+and resetting toolbars to defaults removes any plugin button. The first-run
+setup dialog offers to add one; after that, add it under Preferences,
+Toolbars & menus, to both *The main toolbar* and *The main toolbar when a device is connected*.
 
 **"calibre has not loaded the new columns yet".** calibre only picks up new
 columns on restart. Restart and sync again.

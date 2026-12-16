@@ -5,9 +5,9 @@ plugin ever appears in it. The GUI's "Load plugin from file" offers to add a
 button, but installing from the command line with ``calibre-customize -a``
 does not, and resetting the toolbars to their defaults removes it again.
 
-Either way the plugin ends up loaded, working, and completely unreachable --
-so it checks for itself and offers to fix it rather than leaving the user to
-work out what happened.
+Either way the plugin ends up loaded and working but with no button, so the
+setup wizard offers to add one. It is only offered there: having no button is
+a legitimate choice, and not something to ask about every time calibre starts.
 """
 
 from .common.compat import debug
@@ -17,11 +17,28 @@ ACTION_NAME = 'PocketBook Utilities'
 #: The two layouts a library-level action belongs on.
 TOOLBAR_KEYS = ('action-layout-toolbar', 'action-layout-toolbar-device')
 
-#: Checked as well, so a user who deliberately moved the button into a menu
-#: is not nagged about it.
-OTHER_KEYS = ('action-layout-menubar', 'action-layout-menubar-device',
+#: Checked as well, so a user who deliberately put the button elsewhere is not
+#: offered another one. calibre's own list is added to this at run time.
+OTHER_KEYS = ('action-layout-toolbar-child', 'action-layout-searchbar',
+              'action-layout-menubar', 'action-layout-menubar-device',
               'action-layout-context-menu',
-              'action-layout-context-menu-device')
+              'action-layout-context-menu-device',
+              'action-layout-context-menu-split',
+              'action-layout-context-menu-cover-browser')
+
+
+def layout_keys():
+    """Every layout an action can be placed on, including ones calibre has
+    added since this was written."""
+    known = TOOLBAR_KEYS + OTHER_KEYS
+    try:
+        from calibre.gui2.actions import InterfaceAction
+        locations = InterfaceAction.all_locations
+    except Exception as err:
+        debug('could not ask calibre for its layouts: %s' % err)
+        return known
+    extra = {'action-layout-%s' % name for name in locations} - set(known)
+    return known + tuple(sorted(extra))
 
 
 def _layout(gprefs, key):
@@ -35,7 +52,7 @@ def _layout(gprefs, key):
 def placements(gprefs, name=ACTION_NAME):
     """Which layouts currently contain our action."""
     found = []
-    for key in TOOLBAR_KEYS + OTHER_KEYS:
+    for key in layout_keys():
         if name in _layout(gprefs, key):
             found.append(key)
     return found

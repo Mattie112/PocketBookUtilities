@@ -4,8 +4,7 @@
 
 calibre's default toolbar holds built-in actions only, so no plugin appears
 there on its own, and resetting the toolbars removes any you added. The
-plugin notices and offers to add its button at startup. If you dismissed
-that, add it under **Preferences → Toolbars & menus → The main toolbar**.
+first-run setup dialog offers to add the button. After that, add it under **Preferences → Toolbars & menus → The main toolbar**.
 
 ## Everything on the menu is greyed out
 
