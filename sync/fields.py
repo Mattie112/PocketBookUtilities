@@ -161,7 +161,7 @@ FIELDS = (
         read_device=lambda s: s.completed_ts if s.completed else None,
         to_calibre=to_datetime,
         to_device=_identity,
-        requires='has_reading_state',
+        requires='has_read_date',
         directions=TO_CALIBRE,
         ts_attr='completed_ts',
     ),

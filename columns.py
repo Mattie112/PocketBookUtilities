@@ -105,6 +105,33 @@ def column_is_compatible(spec, metadata):
     return bool(metadata.get('is_multiple')) == spec.is_multiple
 
 
+def validate_mapping(settings, current=None):
+    """Check all active column destinations, including saved configurations."""
+    from .common.compat import PluginError
+    from .config import collections_in_column, mapped_fields
+
+    claimed = {}
+    for key in sorted(mapped_fields(settings)):
+        if key == 'collections' and not collections_in_column(settings):
+            continue
+        spec = BY_FIELD[key]
+        lookup = settings['columns'][key]
+        if lookup in claimed:
+            raise PluginError(
+                'Two sync fields use the same column.',
+                '%s and %s both use %s. Choose separate columns or disable '
+                'one field in the plugin settings.'
+                % (claimed[lookup], spec.heading, lookup))
+        if current is not None and not column_is_compatible(
+                spec, current.get(lookup.lstrip('#'))):
+            raise PluginError(
+                'A sync column is missing or has an incompatible type.',
+                'Choose a compatible column for %s instead of %s.'
+                % (spec.heading, lookup))
+        claimed[lookup] = spec.heading
+    return set(claimed)
+
+
 def find_reusable(spec, current_columns, claimed=()):
     """Reuse only this field's *own* column, never someone else's.
 
@@ -257,7 +284,8 @@ class PlannedColumn:
         return 'cannot set up: %s' % self.problem
 
 
-def plan_setup(db, specs=None, reuse_existing=True, only_fields=None):
+def plan_setup(db, specs=None, reuse_existing=True, only_fields=None,
+               reserved=()):
     """Work out what setup would do, without doing any of it.
 
     Shared with :func:`ensure_columns` so the preview shown to the user and
@@ -266,7 +294,7 @@ def plan_setup(db, specs=None, reuse_existing=True, only_fields=None):
     specs = specs or COLUMN_SPECS
     current = dict(current_custom_columns(db))
     headings = {meta.get('name') for meta in current.values()}
-    claimed = set()
+    claimed = set(reserved)
     planned = []
 
     for spec in specs:
@@ -334,7 +362,8 @@ def describe_plan(planned):
     return '\n'.join(lines)
 
 
-def ensure_columns(db, specs=None, reuse_existing=True, only_fields=None):
+def ensure_columns(db, specs=None, reuse_existing=True, only_fields=None,
+                   reserved=()):
     """Create every missing column in one pass.
 
     *db* is a calibre library database (``gui.library_view.model().db``).
@@ -343,7 +372,7 @@ def ensure_columns(db, specs=None, reuse_existing=True, only_fields=None):
     suffixed name is still wired up correctly.
     """
     result = SetupResult()
-    for item in plan_setup(db, specs, reuse_existing, only_fields):
+    for item in plan_setup(db, specs, reuse_existing, only_fields, reserved):
         if item.action == 'reuse':
             result.reused[item.field] = item.lookup
             continue

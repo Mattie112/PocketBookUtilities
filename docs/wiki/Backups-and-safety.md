@@ -18,9 +18,13 @@ taken for a device is always kept on top of that.
 
 **Back up the device database now** takes one on demand. **Restore a
 backup…** checks that the snapshot is a readable, compatible PocketBook
-database before replacing the reader's database. After a restore, run a
-manual sync to review the restored values before automatic sync resumes
-for that library.
+database before replacing the reader's database. Cleanup waits until the
+restore succeeds and protects both the selected snapshot and the new safety
+copy during that cleanup. A later backup uses normal retention.
+
+After a restore, run a full manual sync. If the review shows unresolved
+differences or you decline changes, automatic sync stays paused for this
+library. Resolve the differences and run the full manual sync again.
 
 Backups are made with SQLite's backup API rather than by copying the file.
 The reader's database is in write-ahead-log mode, so a plain file copy reads

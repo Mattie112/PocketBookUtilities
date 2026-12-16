@@ -121,7 +121,8 @@ def build_metadata_changes(links, device_rows, calibre_metadata, caps,
             if display and (row.author or '') != display:
                 columns['author'] = display
                 old['author'] = row.author
-            if sort and (row.firstauthor or '') != sort:
+            if (sort and 'firstauthor' in caps.cols.get('books_impl', ())
+                    and (row.firstauthor or '') != sort):
                 columns['firstauthor'] = sort
                 old['firstauthor'] = row.firstauthor
             # The index letter follows the author sort, whether or not the

@@ -10,6 +10,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from base import needs_calibre_gui
 
@@ -148,6 +149,23 @@ class TestConstruction(ConfigTestCase):
 
 
 class TestSaving(ConfigTestCase):
+
+    def test_duplicate_active_columns_prevent_saving(self):
+        from calibre_plugins.pocketbook_utilities import config_ui
+
+        widget = self.build(FakeDevice())
+        for key in ('read', 'favourite'):
+            widget.field_boxes[key].setChecked(True)
+            combo = widget.column_combos[key]
+            combo.addItem('#flag', '#flag')
+            combo.setCurrentIndex(combo.findData('#flag'))
+        columns = {'flag': {'datatype': 'bool', 'is_multiple': False}}
+        with patch.object(config_ui.columns_mod, 'current_custom_columns', return_value=columns), \
+                patch.object(config_ui, 'error_dialog') as error:
+            self.assertFalse(widget.validate())
+            error.assert_called_once()
+            widget.field_boxes['read'].setChecked(False)
+            self.assertTrue(widget.validate())
 
     def test_saving_without_a_device_does_not_raise(self):
         widget = self.build(None)

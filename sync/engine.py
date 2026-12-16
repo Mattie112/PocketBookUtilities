@@ -9,7 +9,7 @@ the last successful sync tells us *which* side moved, so:
 
 * nothing moved            -> no change is proposed at all
 * one side moved           -> that value is copied to the other
-* both moved               -> the newer timestamp wins, flagged as a conflict
+* both moved               -> combine independent additions or require review
 
 That first case is what keeps an idle run silent and stops the library's
 ``last_modified`` churning.
@@ -136,6 +136,40 @@ def _direction(spec, dev_c, cal_c, prior_dev, prior_cal, dev_ts, cal_ts,
     return SKIP, 'both sides changed and neither has a date'
 
 
+def _competing_changes(spec, dev, cal, prior_dev, prior_cal):
+    if prior_dev is UNKNOWN or prior_cal is UNKNOWN:
+        return dev is not None and cal is not None
+    return spec.canonical(prior_dev) != dev and spec.canonical(prior_cal) != cal
+
+
+def _combined_additions(spec, dev, cal, prior_dev, prior_cal):
+    """Combine additions only when both sides started from the same set."""
+    if prior_dev is UNKNOWN or prior_cal is UNKNOWN or not dev or not cal:
+        return None
+    base = spec.canonical(prior_dev) or frozenset()
+    if base != (spec.canonical(prior_cal) or frozenset()):
+        return None
+    if not (base <= dev and base <= cal):
+        return None
+    combined = dev | cal
+    # calibre and the reader may collapse names differing only in case.
+    if len({name.casefold() for name in combined}) != len(combined):
+        return None
+    return combined
+
+
+def _propose(plan, link, spec, side, old, new, reason, trusted, review):
+    to_library = side is Side.CALIBRE
+    target = plan.calibre_changes if to_library else plan.device_changes
+    target.append(ProposedChange(
+        link=link, field=spec.key, direction=side, old=old,
+        new=spec.to_calibre(new) if to_library else spec.to_device(new),
+        reason=reason, selected=trusted and not review, requires_review=review,
+        check_timestamps=review,
+        display_old=spec.to_calibre(spec.canonical(old)),
+        display_new=spec.to_calibre(new)))
+
+
 def build_plan(inputs, caps, enabled_fields=None, mode=Mode.MERGE,
                skew=DEFAULT_SKEW, allow_clear=False, trust_floor=None,
                calibre_read_only=None):
@@ -193,53 +227,49 @@ def build_plan(inputs, caps, enabled_fields=None, mode=Mode.MERGE,
                 continue
 
             side, reason = outcome
-            if side is SKIP:
-                plan.skipped.append(
-                    ('%s - %s' % (link.title or link.calibre_id, spec.label),
-                     reason))
-                continue
-            if side is Side.DEVICE and not spec.syncs_to_device:
-                plan.skipped.append(
-                    ('%s - %s' % (link.title or link.calibre_id, spec.label),
-                     'this field is only ever read from the device'))
-                continue
-            if side is Side.CALIBRE and not spec.syncs_to_calibre:
-                continue
-            if side is Side.CALIBRE and spec.key in calibre_read_only:
-                plan.skipped.append(
-                    ('%s - %s' % (link.title or link.calibre_id, spec.label),
-                     calibre_read_only[spec.key]))
-                continue
-
-            if 'newer' in reason or 'same time' in reason:
+            label = '%s - %s' % (link.title or link.calibre_id, spec.label)
+            trusted = trust_floor is None or link.confidence >= trust_floor
+            conflict = mode is Mode.MERGE and _competing_changes(
+                spec, dev_c, cal_c, prior_dev, prior_cal)
+            if conflict:
                 counts['conflicts'] += 1
+                if spec.key == 'collections' and spec.key not in calibre_read_only:
+                    combined = _combined_additions(
+                        spec, dev_c, cal_c, prior_dev, prior_cal)
+                    if combined is not None:
+                        for destination, current in ((Side.CALIBRE, cal_c),
+                                                     (Side.DEVICE, dev_c)):
+                            if current != combined:
+                                _propose(plan, link, spec, destination, current, combined,
+                                         'keep additions from both sides', trusted, False)
+                        continue
 
-            if side is Side.CALIBRE:
-                new_value = spec.to_calibre(dev_c)
-                old_value = raw_calibre
-                target = plan.calibre_changes
-            else:
-                new_value = spec.to_device(cal_c)
-                old_value = raw_device
-                target = plan.device_changes
+            blocked_write = False
+            if side is Side.DEVICE and not spec.syncs_to_device:
+                side, reason = SKIP, 'this field is only ever read from the device'
+            elif side is Side.DEVICE and spec.device_ts_column and not caps.has(
+                    'books_settings', spec.device_ts_column):
+                blocked_write = True
+                side, reason = SKIP, 'reader lacks %s' % spec.device_ts_column
+            elif side is Side.CALIBRE and spec.key in calibre_read_only:
+                side, reason = SKIP, calibre_read_only[spec.key]
+            if side is SKIP:
+                plan.skipped.append((label, reason))
+                if (blocked_write or conflict or
+                        (mode is Mode.MERGE and spec.syncs_to_device
+                         and spec.key not in calibre_read_only)):
+                    plan.unresolved.append((
+                        label, '%s. Reader %r, calibre %r' % (
+                            reason, spec.to_calibre(dev_c), spec.to_calibre(cal_c))))
+                continue
 
-            # Shown to the user in the same form whichever way it is going:
-            # the device stores a bool as 1 or 0, which is not what anyone
-            # wants to read in a review list.
-            source_c, target_c = ((dev_c, cal_c) if side is Side.DEVICE
-                                  else (cal_c, dev_c))
-            display_old = spec.to_calibre(source_c)
-            display_new = spec.to_calibre(target_c)
-
-            selected = True
-            if trust_floor is not None and link.confidence < trust_floor:
-                selected = False
-
-            target.append(ProposedChange(
-                link=link, field=spec.key, direction=side,
-                old=old_value, new=new_value, reason=reason,
-                selected=selected,
-                display_old=display_old, display_new=display_new))
+            # last_modified covers the entire book, including fields this
+            # plugin just imported. It can suggest a direction, never prove it.
+            if conflict:
+                reason = 'Review both values. ' + reason
+            old, new = ((raw_calibre, dev_c) if side is Side.CALIBRE
+                        else (raw_device, cal_c))
+            _propose(plan, link, spec, side, old, new, reason, trusted, conflict)
 
     plan.stats = counts
     debug('plan: %s' % plan.summary())
@@ -358,10 +388,11 @@ def record_entries(plan, inputs, caps, enabled_fields=None):
     device state as re-read after the write.
     """
     specs = available_fields(caps, enabled_fields)
-    applied = {}
-    for change in plan.all_changes:
-        if change.selected:
-            applied[(change.link.calibre_id, change.field)] = change
+    # A two-way shelf union can be accepted in only one direction. Do
+    # not turn the declined half into an intentionally different baseline.
+    applied = {(c.link.calibre_id, c.field) for c in plan.all_changes if c.selected}
+    applied.difference_update((c.link.calibre_id, c.field)
+                              for c in plan.all_changes if not c.selected)
 
     entries = []
     for link in inputs.links:
@@ -379,8 +410,7 @@ def record_entries(plan, inputs, caps, enabled_fields=None):
             dev_c = spec.canonical(raw_device)
             cal_c = spec.canonical(raw_calibre)
 
-            change = applied.get((link.calibre_id, spec.key))
-            if change is not None:
+            if (link.calibre_id, spec.key) in applied:
                 entries.append((link.calibre_id, spec.key, dev_c, cal_c))
             elif dev_c == cal_c:
                 prior_dev, prior_cal = inputs.prior.get(

@@ -33,7 +33,9 @@ entries.
 **Set up columns** creates everything in one go. Below it, one drop-down per
 field under *Which column holds what*, listing every column of a compatible
 type, so you can point a field at a column of your own. `(not synced)` leaves
-that field alone entirely.
+that field alone entirely. Each active field needs its own compatible
+destination column. If two fields share one, choose separate columns or
+disable one of the fields before syncing.
 
 Fields the connected device does not support are greyed out and say so.
 See [Columns](Columns).
@@ -60,11 +62,12 @@ default. Fields that only ever read from the device say so in their tooltip.
 | **Do not sync automatically** | Nothing happens on connect. The default. |
 | **Sync automatically, ask before applying anything** | The review dialog opens with the changes found. |
 | **Sync automatically, apply reader → calibre without asking, ask about the rest** | Reading progress lands in calibre silently; anything that would be written to the device waits for you. |
-| **Sync automatically, apply everything without asking** | Both directions are written without a dialog. |
+| **Sync automatically, apply everything without asking** | Applies eligible changes in both directions. |
 
 Nothing is shown when there is nothing to do, which is the usual case.
-Books matched only by title and author are always shown rather than applied
-unseen, whichever mode is set.
+Title and author matches, conflicting replacements and reading changes on
+multi-profile devices always require review. After a restore, complete a
+manual sync before automatic sync can resume.
 
 ## Collections
 
