@@ -70,6 +70,8 @@ class BookLink:
     device_path: str
     confidence: MatchConfidence
     title: str = ''
+    library_match: str = ''
+    file_match: str = ''
 
     @property
     def is_trusted(self):
@@ -116,6 +118,7 @@ class ProposedChange:
     display_old: Any = None
     display_new: Any = None
     requires_review: bool = False
+    check_timestamps: bool = False
 
     def __post_init__(self):
         if self.display_old is None:
@@ -133,6 +136,7 @@ class SyncPlan:
     calibre_changes: List[ProposedChange] = field(default_factory=list)
     device_changes: List[ProposedChange] = field(default_factory=list)
     skipped: List[Tuple[str, str]] = field(default_factory=list)
+    unresolved: List[Tuple[str, str]] = field(default_factory=list)
     unmatched_calibre: List[int] = field(default_factory=list)
     device_only: List[DeviceFileRow] = field(default_factory=list)
     stats: Dict[str, int] = field(default_factory=dict)
@@ -150,6 +154,12 @@ class SyncPlan:
         source = (self.calibre_changes if side is Side.CALIBRE
                   else self.device_changes)
         return [c for c in source if c.selected]
+
+    def unresolved_message(self):
+        lines = ['%s — %s' % item for item in self.unresolved]
+        return ('%d difference(s) need attention. Check both values and '
+                'use Send or Load to choose a direction if needed.\n\n'
+                % len(lines) + '\n'.join(lines))
 
     def summary(self):
         return ('%d change(s) for calibre, %d for the device, '

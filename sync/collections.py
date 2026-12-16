@@ -77,6 +77,27 @@ def device_collections_by_book(shelves, memberships):
     return out
 
 
+def hidden_members(shelves, memberships):
+    """Live memberships which would reappear if a deleted shelf were reused."""
+    hidden = {key: shelf['name'].casefold() for key, shelf in shelves.items()
+              if shelf['is_deleted']}
+    members = {}
+    if hidden:
+        for book_id, rows in memberships.items():
+            for key, deleted in rows.items():
+                if key in hidden and not deleted:
+                    members.setdefault(hidden[key], set()).add(book_id)
+    return members
+
+
+def other_books_restored(change, hidden):
+    books = set()
+    for name in change.new or ():
+        books.update(hidden.get(name.casefold(), ()))
+    books.discard(change.link.device_book_id)
+    return books
+
+
 class ShelfWriter:
     """Applies collection changes inside a caller-owned transaction."""
 

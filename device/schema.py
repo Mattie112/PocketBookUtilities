@@ -46,8 +46,16 @@ class Capabilities:
 
     # --- derived flags -------------------------------------------------
     @property
+    def has_profile_key(self):
+        return self.has('books_settings', 'profileid')
+
+    @property
     def has_profiles(self):
-        return 'profiles' in self.tables and 'profileid' in self.cols.get('books_settings', ())
+        return self.has_profile_key and self.has('profiles', 'id', 'name')
+
+    @property
+    def has_read_date(self):
+        return self.has_reading_state and self.has('books_settings', 'completed_ts')
 
     @property
     def has_reading_state(self):
@@ -115,6 +123,7 @@ class Capabilities:
         """Ordered (label, bool) pairs for the capability checklist in the UI."""
         return [
             ('Reading status (completed)', self.has_reading_state),
+            ('Read date', self.has_read_date),
             ('Favourites', self.has_favorites),
             ('Reading position', self.has_position),
             ('Progress (page counters)', self.has_page_counters),

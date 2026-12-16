@@ -5,11 +5,11 @@ from qt.core import (QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout,
                      QScrollArea, QSpinBox, Qt, QTabWidget, QVBoxLayout,
                      QWidget)
 
-from calibre.gui2 import info_dialog
+from calibre.gui2 import error_dialog, info_dialog
 
 from calibre_plugins.pocketbook_utilities import columns as columns_mod
 from calibre_plugins.pocketbook_utilities import config as config_mod
-from calibre_plugins.pocketbook_utilities.common.compat import debug
+from calibre_plugins.pocketbook_utilities.common.compat import PluginError, debug
 from calibre_plugins.pocketbook_utilities.sync import collections as collmod
 from calibre_plugins.pocketbook_utilities.sync.fields import FIELDS
 from calibre_plugins.pocketbook_utilities.sync.model import MatchConfidence
@@ -205,8 +205,9 @@ class ConfigWidget(QWidget):
         explain = QLabel(
             'The plugin remembers what each side looked like after the last '
             'sync, so it can tell which side actually changed and copy only '
-            'that. If both changed, the more recent one wins and the change '
-            'is flagged in the review list.')
+            'that. If both changed, independent collection additions are '
+            'combined. Other conflicts need review. Dates can suggest '
+            'which value to keep.')
         explain.setWordWrap(True)
         form.addRow(explain)
 
@@ -446,6 +447,26 @@ class ConfigWidget(QWidget):
                     'Diagnostics were copied to the clipboard.', show=True)
 
     # -- saving --------------------------------------------------------
+    def _mapping_settings(self):
+        return {
+            'columns': {field: combo.value()
+                        for field, combo in self.column_combos.items()
+                        if combo.value()},
+            'enabled_fields': [key for key, box in self.field_boxes.items()
+                               if box.isChecked()],
+            'collections_source': self.collections_source.currentData(),
+        }
+
+    def validate(self):
+        try:
+            columns_mod.validate_mapping(
+                self._mapping_settings(),
+                columns_mod.current_custom_columns(self.gui.library_view.model().db))
+        except PluginError as err:
+            error_dialog(self, err.message, err.detail, show=True)
+            return False
+        return True
+
     def save_settings(self):
         self.plugin_prefs['debug'] = self.debug_box.isChecked()
         if hasattr(self, 'backup_keep'):
@@ -461,17 +482,12 @@ class ConfigWidget(QWidget):
             return
 
         values = {
-            'columns': {field: combo.value()
-                        for field, combo in self.column_combos.items()
-                        if combo.value()},
-            'enabled_fields': [key for key, box in self.field_boxes.items()
-                               if box.isChecked()],
+            **self._mapping_settings(),
             'always_review': self.always_review.isChecked(),
             'on_connect': self.on_connect.currentData(),
             'allow_clear': self.allow_clear.isChecked(),
             'skew_seconds': self.skew.value(),
             'trust_floor': int(self.trust.currentData()),
-            'collections_source': self.collections_source.currentData(),
             'collections_template': self.collections_template.text(),
             'collections_remove_missing': self.collections_remove.isChecked(),
             'push_author': self.push_author.isChecked(),

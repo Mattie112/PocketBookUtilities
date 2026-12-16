@@ -4,25 +4,26 @@ Kept apart from ``action.py`` so the menu code stays about menus.
 """
 
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
 import time
 from contextlib import closing
-from dataclasses import replace
 from datetime import datetime
 
+from .columns import validate_mapping
 from .common.compat import PluginError, debug, now_ts
 from .config import (backup_dir, collections_in_column, column_for_field,
                      device_settings, library_key, mapped_fields,
                      plugin_prefs, state_db_path)
 from .device import db as dbmod
 from .device import receipt, schema
-from .device.detect import complete_from_db, get_device, read_current_profile_name
+from .device.detect import complete_from_db, get_device
 from .sync import collections as collmod
 from .sync import engine, identity, metadata_push
 from .sync.engine import Mode, SyncInputs
-from .sync.fields import BY_KEY, canon_set
+from .sync.fields import BY_KEY, canon_datetime
 from .sync.model import MatchConfidence, Side
 from .sync.state import SyncStateStore
 
@@ -55,6 +56,7 @@ def _calibre_device_files(gui):
                 'lpath': lpath,
                 'size': getattr(book, 'size', None),
                 'location': location,
+                'in_library': getattr(book, 'in_library', None),
             })
 
     return found
@@ -234,7 +236,8 @@ def make_backup(device, keep=10):
                             os.path.join(target_dir, 'cr3hist-%s-%s.xml'
                                          % (stamp, unique)))
 
-    prune_backups(target_dir, keep)
+    if keep is not None:
+        prune_backups(target_dir, keep)
     debug('backup written to %s' % path)
     return path
 
@@ -255,22 +258,46 @@ def _backup_order(target_dir, name):
     return os.stat(os.path.join(target_dir, name)).st_mtime_ns, name
 
 
-def prune_backups(target_dir, keep):
-    """Keep the newest *keep* backups, and always the very first one."""
-    names = sorted((n for n in os.listdir(target_dir) if n.endswith('.db')),
+# Recognise this plugin's dated backups, with or without the newer unique suffix.
+_BACKUP_NAME = re.compile(
+    r'explorer-\d+-(\d{8}-\d{6}(?:-\d{6}-[a-z0-9_]{8})?)\.db')
+
+
+def prune_backups(target_dir, keep, protected=()):
+    """Keep the first, the newest *keep* and any active recovery points."""
+    protected = {os.path.basename(path) for path in protected}
+    names = sorted((n for n in os.listdir(target_dir)
+                    if _BACKUP_NAME.fullmatch(n)),
                    key=lambda n: _backup_order(target_dir, n))
     if len(names) <= max(keep, 1):
         return []
     doomed = names[1:-keep] if keep > 0 else names[1:]
     removed = []
     for name in doomed:
+        if name in protected:
+            continue
         full = os.path.join(target_dir, name)
         try:
             os.remove(full)
             removed.append(name)
+            stamp = _BACKUP_NAME.fullmatch(name).group(1)
+            history = os.path.join(target_dir, 'cr3hist-%s.xml' % stamp)
+            if os.path.isfile(history):
+                os.remove(history)
         except OSError as err:
             debug('could not remove old backup %s: %s' % (name, err))
     return removed
+
+
+def restore_with_safety_backup(device, backup_path):
+    """Defer retention until SQLite has finished reading the selected file."""
+    keep = int(plugin_prefs().get('backup_keep', 10))
+    safety = make_backup(device, keep=None)
+    restore_backup(device, backup_path)
+    try:
+        prune_backups(backup_dir(device.serial), keep, (backup_path, safety))
+    except OSError as err:
+        debug('restore succeeded but backup cleanup failed: %s' % err)
 
 
 def restore_backup(device, backup_path):
@@ -315,8 +342,10 @@ class SyncContext:
         self.library = library_key(self.library_db)
         self.review_after_restore = False
         self.receipt_conflicts = {}
+        self.history_profile = None
 
     def read(self, restrict_to=None, mode=Mode.MERGE):
+        validate_mapping(self.settings)
         self.copy = dbmod.WorkingCopy(self.device.db_path)
         conn = self.copy.open()
         self.device = complete_from_db(self.device, conn)
@@ -339,7 +368,9 @@ class SyncContext:
 
         fields = mapped_fields(self.settings)
         with SyncStateStore(state_db_path()) as store:
-            prior = store.load(self.library, self.device.serial)
+            if self.device.shared_profiles or self.device.profile_id != 1:
+                self.history_profile = self.device.profile_id
+            prior = store.load(self.library, self.device.serial, self.history_profile)
             stored = store.get_receipt(self.device.serial) or {}
             self.review_after_restore = store.review_after_restore(
                 self.library, self.device.serial)
@@ -382,6 +413,7 @@ class SyncContext:
             allow_clear=bool(self.settings.get('allow_clear', False)),
             trust_floor=MatchConfidence(
                 int(self.settings.get('trust_floor', 2))))
+        hidden = collmod.hidden_members(self.shelves, self.memberships)
         for change in self.plan.all_changes:
             conflict = self._receipt_conflict(change)
             if conflict is not None:
@@ -391,6 +423,27 @@ class SyncContext:
                                  '(expected %r, found %r)' % (expected, found))
                 change.requires_review = True
                 change.selected = False
+            if change.field == 'collections' and change.direction is Side.DEVICE:
+                if not (self.caps.has_shelf_is_deleted and
+                        self.settings.get('collections_remove_missing', True)):
+                    change.display_new = sorted(set(change.display_new) |
+                                                set(change.display_old))
+                others = collmod.other_books_restored(change, hidden)
+                if others:
+                    change.reason = ('Restoring a hidden shelf also adds %d other '
+                                     'book(s). %s' % (len(others), change.reason))
+                    change.selected = False
+                    change.requires_review = True
+            if self.device.shared_profiles and change.field != 'collections':
+                # The library columns can still contain another profile's
+                # values, even when the merge history is isolated.
+                change.reason = 'Profile %s (id %s), shared library columns. %s' % (
+                    self.device.profile_name, self.device.profile_id, change.reason)
+                change.requires_review = True
+                # A first fill of an empty library column may stay ticked,
+                # but it must still be shown for explicit approval.
+                if change.direction is Side.DEVICE or change.old is not None:
+                    change.selected = False
             if self.review_after_restore:
                 change.requires_review = True
                 change.selected = False
@@ -422,10 +475,10 @@ class SyncContext:
                               'Run the operation again to review current values.')
 
     def validate_device(self, conn, book_ids):
-        current = complete_from_db(
-            replace(self.device, profile_name=read_current_profile_name(
-                self.device.main_prefix)), conn)
+        current = complete_from_db(self.device, conn)
         if (current.profile_id != self.device.profile_id
+                or current.profile_name != self.device.profile_name
+                or current.shared_profiles != self.device.shared_profiles
                 or current.caps.fingerprint != self.caps.fingerprint
                 or current.caps.db_version != self.caps.db_version):
             raise PluginError('The reader profile or database changed during review.',
@@ -441,27 +494,39 @@ class SyncContext:
         states = identity.load_reading_state(conn, self.caps, self.device.profile_id)
         shelves, memberships = identity.load_shelves(conn, self.caps)
         live_collections = collmod.device_collections_by_book(shelves, memberships)
+        hidden_before = collmod.hidden_members(self.shelves, self.memberships)
+        hidden_now = collmod.hidden_members(shelves, memberships)
         for change in changes:
             spec = BY_KEY[change.field]
             book_id = change.link.device_book_id
             if change.field == 'collections':
                 before = self.inputs.device_collections.get(book_id)
                 actual = live_collections.get(book_id)
+                if (change.direction is Side.DEVICE and
+                        collmod.other_books_restored(change, hidden_before) !=
+                        collmod.other_books_restored(change, hidden_now)):
+                    self._stale_value(change)
             else:
-                before = spec.read_device(self.inputs.device_state(change.link))
-                actual = spec.read_device(identity.state_for(states, change.link))
+                original = self.inputs.device_state(change.link)
+                current = identity.state_for(states, change.link)
+                if (change.check_timestamps and
+                        spec.device_timestamp(original) != spec.device_timestamp(current)):
+                    self._stale_value(change)
+                before = spec.read_device(original)
+                actual = spec.read_device(current)
             if spec.canonical(before) != spec.canonical(actual):
                 self._stale_value(change)
         return shelves, memberships
 
     def validate_calibre_matches(self, book_ids):
         def signatures(books):
-            return {(book['id'], book['location'], book['lpath'], book['size'])
+            return {(book['id'], book['location'], book['lpath'], book['size'],
+                     book.get('in_library'))
                     for book in books if book['id'] in book_ids}
 
         current = _calibre_device_files(self.gui)
         if signatures(current) != signatures(self.calibre_books):
-            raise PluginError('A matched calibre book moved during review.',
+            raise PluginError('The calibre book match changed during review.',
                               'Run the operation again to review current matches.')
 
     def _validate_calibre_values(self, changes):
@@ -472,7 +537,7 @@ class SyncContext:
             raise PluginError('A calibre book was removed during review.',
                               'Run the operation again to review current matches.')
         fields = {change.field for change in changes} - {'collections'}
-        values, _modified = read_calibre_values(
+        values, modified = read_calibre_values(
             self.gui, self.settings, book_ids, fields, strict=True)
         collection_ids = {change.link.calibre_id for change in changes
                           if change.field == 'collections'}
@@ -483,6 +548,10 @@ class SyncContext:
         for change in changes:
             spec = BY_KEY[change.field]
             book_id = change.link.calibre_id
+            if (change.check_timestamps and
+                    canon_datetime(self.inputs.calibre_modified.get(book_id)) !=
+                    canon_datetime(modified.get(book_id))):
+                self._stale_value(change)
             if change.field == 'collections':
                 before = self.inputs.calibre_collections.get(book_id)
                 actual = collections.get(book_id)
@@ -551,7 +620,7 @@ class SyncContext:
             shelves, memberships = self._validate_device_values(conn, changes)
             engine.apply_to_device(conn, self.plan, self.device.profile_id,
                                    timestamp=stamp,
-                                   has_profiles=self.caps.has_profiles)
+                                   has_profiles=self.caps.has_profile_key)
             if self.caps.has_shelves:
                 collmod.apply_collections_to_device(
                     conn, self.plan, shelves, memberships, self.caps,
@@ -595,19 +664,27 @@ class SyncContext:
 
     def remember(self):
         """Record selected changes and freshly observed agreement."""
-        # Mirror the calibre-side writes into the snapshot we compare against.
+        # calibre may normalise values when saving. Read each written
+        # column once and leave the snapshots for declined fields alone.
+        written = {}
         for change in self.plan.selected(Side.CALIBRE):
-            self.inputs.calibre_values.setdefault(
-                change.link.calibre_id, {})[change.field] = change.new
-            if change.field == 'collections':
-                self.inputs.calibre_collections[change.link.calibre_id] = \
-                    canon_set(change.new) or frozenset()
+            written.setdefault(change.field, set()).add(change.link.calibre_id)
+        for key, ids in written.items():
+            column = column_for_field(self.settings, key)
+            values = self.library_db.new_api.all_field_for(column, ids)
+            for book_id in ids:
+                value = values.get(book_id)
+                if key == 'collections':
+                    self.inputs.calibre_collections[book_id] = collmod.names_from_value(value)
+                else:
+                    self.inputs.calibre_values[book_id][key] = value
 
         fields = mapped_fields(self.settings)
         entries = engine.record_entries(self.plan, self.inputs, self.caps,
                                         enabled_fields=fields)
         with SyncStateStore(state_db_path()) as store:
-            store.record(self.library, self.device.serial, entries, now_ts())
+            store.record(self.library, self.device.serial, entries, now_ts(),
+                         profile_id=self.history_profile)
             if any(change.selected for change in self.plan.all_changes):
                 store.set_last_sync(self.library, self.device.serial, now_ts())
             resolved = self._resolved_receipts(Side.CALIBRE)
@@ -655,6 +732,7 @@ def sub_plan(plan, changes):
                            if id(c) in wanted]
     out.device_changes = [c for c in plan.device_changes if id(c) in wanted]
     out.skipped = list(plan.skipped)
+    out.unresolved = list(plan.unresolved)
     out.errors = list(plan.errors)
     out.unmatched_calibre = list(plan.unmatched_calibre)
     out.device_only = list(plan.device_only)

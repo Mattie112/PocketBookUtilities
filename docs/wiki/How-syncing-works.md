@@ -15,6 +15,10 @@ each one up in the reader's database. Four qualities of match, best first:
 | **Filename** | Same filename, unique on the device. |
 | **Title + author** | Normalised metadata match. The weakest, and never ticked for you by default. |
 
+An exact path links a file to a reader record. If calibre matched that file
+to a library book by author or author sort, the plugin still asks you to
+review the match. Hover over the title to check both paths and match types.
+
 *Pre-tick changes for*, on the Sync tab, sets where the line is drawn. Weaker
 matches are still listed, just unticked, so you can look at them and decide.
 
@@ -32,17 +36,26 @@ compares each side against that record:
 | unchanged | unchanged | nothing to do |
 | changed | unchanged | load into calibre |
 | unchanged | changed | send to the reader |
-| changed | changed | conflict — the more recent one wins, flagged in the review |
+| changed | changed | combine independent collection additions or ask for review |
 
 This is why an idle sync proposes nothing at all, instead of writing the same
 values back and forth and re-dating your library every run.
 
-For the conflict case, *Clock tolerance* (90 seconds by default) is how far
-the two clocks may differ before one side counts as genuinely newer.
+On the first sync, two different nonempty values also need review.
+*Clock tolerance* (90 seconds by default) controls when a date can suggest a
+direction. A date alone cannot approve a replacement. Close or missing dates
+can leave a difference unresolved. Use **Send** or **Load** to choose a
+direction, then check the next sync.
 
-Values are normalised before they are compared, so `0`, `'0'`, `None` and
-`False` all mean the same thing, dates are compared to the second in UTC, and
-collections are compared as a set.
+For a two-way collections column, if both sides only added names to the same
+previous set, the plugin keeps all additions. For example, adding *Fiction*
+in calibre and *Travel* on the reader keeps both collections. A change that
+would bring back other books on a hidden shelf always needs approval.
+
+On readers with several profiles, select one on the reader before connecting.
+If the active profile is ambiguous, sync stops. Reading history is tracked
+per profile, but calibre columns are shared. Check the profile name in the
+review before accepting reading changes. Collections are device-wide.
 
 ### Clearing
 

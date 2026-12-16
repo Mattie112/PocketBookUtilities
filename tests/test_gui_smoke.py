@@ -446,6 +446,27 @@ class TestCoreActionSafety(unittest.TestCase):
             action.PocketBookUtilitiesAction._run_sync(fake, Mode.MERGE, None, False)
             context.remember.assert_called_once_with()
 
+    def test_unresolved_only_plan_keeps_restore_review_pending(self):
+        from calibre_plugins.pocketbook_utilities import action
+        from calibre_plugins.pocketbook_utilities.sync.engine import Mode
+
+        fake = SimpleNamespace(
+            gui=object(), require_device=lambda: object(),
+            _require_live_columns=lambda _settings: None,
+            settings=dict, _sync_running=False)
+        plan = SyncPlan(unresolved=[('Book - Position', 'Reader A, calibre B')])
+        with patch.object(action.runner, 'SyncContext') as factory, \
+                patch.object(action, 'info_dialog') as info, \
+                patch.object(action, 'TextReportDialog') as report:
+            context = factory.return_value
+            context.read.return_value = plan
+            context.review_after_restore = True
+            action.PocketBookUtilitiesAction._run_sync(fake, Mode.MERGE, None, False)
+            report.assert_called_once_with(fake.gui, 'Unresolved differences',
+                                           plan.unresolved_message())
+            info.assert_not_called()
+            context.finish_restore_review.assert_not_called()
+
     def test_invalid_template_does_not_propose_a_collection_replacement(self):
         from calibre.db.legacy import LibraryDatabase
         from calibre.ebooks.metadata.book.base import Metadata
