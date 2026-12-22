@@ -247,6 +247,12 @@ class ChangeReviewDialog(CheckTableDialog):
         heading.setWordWrap(True)
         layout.addWidget(heading)
 
+        if plan.unresolved:
+            differences = QPlainTextEdit(plan.unresolved_message())
+            differences.setReadOnly(True)
+            differences.setMaximumHeight(110)
+            layout.addWidget(differences)
+
         if plan.errors:
             from ..runner import describe_collection_errors
             failures = QLabel('Collections template failed for %d book(s).'
@@ -334,6 +340,10 @@ class ChangeReviewDialog(CheckTableDialog):
                 title.setToolTip(
                     'Matched to the device only by %s, so this is unticked '
                     'by default.' % change.link.confidence.label)
+            match = 'calibre (%s): %s\nReader (%s): %s' % (
+                change.link.library_match or 'unknown match', change.link.lpath,
+                change.link.file_match or change.confidence.label, change.link.device_path)
+            title.setToolTip((title.toolTip() + '\n' + match).strip())
             self.table.setItem(row, TITLE_COL, title)
 
             self.table.setItem(row, FIELD_COL, QTableWidgetItem(
@@ -342,19 +352,23 @@ class ChangeReviewDialog(CheckTableDialog):
                          if change.direction is Side.CALIBRE
                          else 'calibre → device')
             self.table.setItem(row, DIR_COL, QTableWidgetItem(direction))
-            self.table.setItem(
-                row, OLD_COL, QTableWidgetItem(format_value(
-                    change.display_old)))
-            self.table.setItem(
-                row, NEW_COL, QTableWidgetItem(format_value(
-                    change.display_new)))
+            for col, value in ((OLD_COL, change.display_old), (NEW_COL, change.display_new)):
+                item = QTableWidgetItem(format_value(value))
+                item.setToolTip(value if isinstance(value, str) else item.text())
+                self.table.setItem(row, col, item)
 
             reason = change.reason
+            if change.field == 'collections':
+                old = set(change.display_old or ())
+                new = set(change.display_new or ())
+                if new - old:
+                    reason += '. Add ' + ', '.join(sorted(new - old))
+                if old - new:
+                    reason += '. Remove ' + ', '.join(sorted(old - new))
             if not editable:
                 reason = 'automatic — %s' % reason
             why = QTableWidgetItem(reason)
-            if 'newer' in change.reason or 'same time' in change.reason:
-                why.setToolTip('Both sides changed since the last sync.')
+            why.setToolTip(reason)
             self.table.setItem(row, WHY_COL, why)
 
     # -- selection helpers ---------------------------------------------

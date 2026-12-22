@@ -29,7 +29,7 @@ SELECT fi.book_id   AS book_id,
        {ext} AS ext,
        bi.title     AS title,
        bi.author    AS author,
-       bi.firstauthor AS firstauthor,
+       {firstauthor} AS firstauthor,
        {first_author_letter} AS first_author_letter,
        {sort_title} AS sort_title,
        {series} AS series,
@@ -42,8 +42,8 @@ JOIN books_impl bi ON bi.id = fi.book_id
 #: ``books_impl`` columns that not every firmware has. Selecting one that is
 #: missing fails the whole query, and with it every sync, so each is read
 #: only when the schema has it and comes back as NULL otherwise.
-OPTIONAL_BOOK_COLUMNS = ('first_author_letter', 'sort_title', 'series',
-                         'numinseries')
+OPTIONAL_BOOK_COLUMNS = ('firstauthor', 'first_author_letter', 'sort_title',
+                         'series', 'numinseries')
 
 
 def files_sql(caps):
@@ -283,17 +283,17 @@ def book_file_identities(conn, caps, book_ids):
 
 def load_reading_state(conn, caps, profile_id):
     """``{device_book_id: DeviceState}`` for the active profile."""
-    if not caps.has_reading_state:
+    if 'books_settings' not in caps.tables:
         return {}
-    columns = caps.cols.get('books_settings', frozenset())
-    select = ['bookid', 'completed', 'completed_ts']
-    for optional in ('favorite', 'favorite_ts', 'position', 'position_ts',
-                     'cpage', 'npage', 'opentime'):
+    columns = caps.cols['books_settings']
+    select = ['bookid']
+    for optional in ('completed', 'completed_ts', 'favorite', 'favorite_ts',
+                     'position', 'position_ts', 'cpage', 'npage', 'opentime'):
         if optional in columns:
             select.append(optional)
     sql = 'SELECT %s FROM books_settings' % ', '.join(select)
     params = ()
-    if caps.has_profiles:
+    if caps.has_profile_key:
         sql += ' WHERE profileid = ?'
         params = (profile_id,)
 
@@ -390,10 +390,15 @@ def build_links(index, calibre_books):
             if row.book_id in claimed or row.book_id in contested:
                 continue
             claimed.add(row.book_id)
+            # An exact file-to-reader match cannot upgrade a title/author
+            # association between the same file and the calibre library.
+            weak = book.get('in_library') in ('AUTHOR', 'AUTH_SORT')
             links.append(BookLink(
                 calibre_id=calibre_id, device_book_id=row.book_id,
                 lpath=book.get('lpath') or '', device_path=row.device_path,
-                confidence=confidence,
+                confidence=MatchConfidence.METADATA if weak else confidence,
+                library_match=book.get('in_library') or '',
+                file_match=confidence.label,
                 title=book.get('title') or row.title or ''))
 
     linked_ids = {link.calibre_id for link in links}

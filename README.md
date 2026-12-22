@@ -152,7 +152,16 @@ so it can tell which side actually changed:
 | no | no | nothing proposed |
 | yes | no | load into calibre |
 | no | yes | send to device |
-| yes | yes | newer wins, flagged in the review list |
+| yes | yes | combine independent collection additions or ask you to review the difference |
+
+When both sides have different values on the first sync, or both have
+changed since the last sync, dates can suggest a direction. Conflicting
+replacements start unticked, even in automatic modes. If the dates are too
+close to call, the review shows both values and leaves them alone.
+
+On a shared reader, select the active profile before connecting. The plugin
+keeps separate reading history for each profile and asks before syncing
+reading data through the shared calibre columns. Shelves are device-wide.
 
 A sync with nothing to do proposes nothing, so repeated runs don't rewrite
 your library or bump `last_modified` on every book.
@@ -174,14 +183,11 @@ has one setting if you'd rather it ran by itself:
 | Do not sync automatically | Nothing. *(default)* |
 | Sync automatically, ask before applying anything | Shows the review dialog, both directions. |
 | Sync automatically, apply reader → calibre without asking, ask about the rest | Loads reading state silently. Still asks about anything bound for the device. |
-| Sync automatically, apply everything without asking | Applies everything. A backup is taken first, as with any write. |
+| Sync automatically, apply everything without asking | Applies eligible changes in both directions. Reader writes are backed up first. |
 
-The third is the one worth using. Reading status, progress and positions only
-ever change on the reader, they change constantly, and loading them cannot
-touch the device — so approving that by hand every time is friction without
-any safety gained. Anything heading *to* the reader still stops for you.
-
-Two things keep it from becoming a nuisance:
+Automatic loads can replace values in your calibre library. The reader
+backup only covers the reader's database. Keep review enabled if you want
+to check every change.
 
 * **It is silent when there is nothing to do**, which the merge above makes
   the usual case. No dialog, no message.

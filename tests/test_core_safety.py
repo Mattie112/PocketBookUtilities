@@ -55,6 +55,36 @@ class TestRecovery(FixtureTestCase):
                 self.assertEqual(self.position(self.db_path), before)
                 self.assertFalse(os.path.exists(self.state_path))
 
+    def test_restore_protects_the_selected_and_pre_restore_copies(self):
+        first, selected, expired = [runner.make_backup(self.device) for _ in range(3)]
+        for stamp, path in enumerate((first, selected, expired), start=1000):
+            os.utime(path, (stamp, stamp))
+        xml = expired.replace('explorer-3-', 'cr3hist-')[:-3] + '.xml'
+        unrelated = os.path.join(self.backups, 'explorer-personal.db')
+        for path in (xml, unrelated):
+            with open(path, 'wb'):
+                pass
+        with dbmod.DeviceWriteTransaction(self.db_path) as conn:
+            conn.execute("UPDATE books_settings SET position = 'current' WHERE bookid = 1")
+        with patch.object(runner, 'plugin_prefs', return_value={'backup_keep': 1}):
+            runner.restore_with_safety_backup(self.device, selected)
+        self.assertEqual(self.position(self.db_path), self.position(selected))
+        for path in (first, selected, unrelated):
+            self.assertTrue(os.path.isfile(path))
+        for path in (expired, xml):
+            self.assertFalse(os.path.exists(path))
+        safety, = set(os.listdir(self.backups)) - {
+            os.path.basename(p) for p in (first, selected, unrelated)}
+        self.assertEqual(self.position(os.path.join(self.backups, safety)), 'current')
+
+    def test_failed_restore_does_not_prune(self):
+        before = {runner.make_backup(self.device) for _ in range(3)}
+        with patch.object(runner, 'plugin_prefs', return_value={'backup_keep': 1}):
+            with self.assertRaises(PluginError):
+                runner.restore_with_safety_backup(self.device, os.path.join(self.tmp, 'gone.db'))
+        self.assertTrue(all(os.path.isfile(path) for path in before))
+        self.assertEqual(len(os.listdir(self.backups)), 4)
+
     def test_version_mismatch_leaves_device_untouched(self):
         backup = runner.make_backup(self.device)
         before = self.position(self.db_path)
@@ -123,7 +153,7 @@ class FakeCache:
         self.fields[name] = values[101]
 
 
-class TestSyncBoundary(FixtureTestCase):
+class SyncBoundaryCase(FixtureTestCase):
 
     def setUp(self):
         super().setUp()
@@ -164,6 +194,9 @@ class TestSyncBoundary(FixtureTestCase):
             return copy.conn.execute(
                 'SELECT position FROM books_settings WHERE bookid = 1'
             ).fetchone()[0]
+
+
+class TestSyncBoundary(SyncBoundaryCase):
 
     def test_a_new_reader_value_blocks_a_stale_review(self):
         self.cache.fields['#pb_position'] = 'calibre'

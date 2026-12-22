@@ -16,7 +16,7 @@ import re
 from dataclasses import dataclass, replace
 from typing import Optional
 
-from ..common.compat import debug
+from ..common.compat import PluginError, debug
 from . import db as dbmod
 from .schema import Capabilities, introspect
 
@@ -35,7 +35,8 @@ class PocketBookDevice:
     driver_name: str = ''
     device_name: str = ''
     profile_name: Optional[str] = None
-    profile_id: int = 1
+    profile_id: Optional[int] = 1
+    shared_profiles: bool = False
     cr3hist_path: Optional[str] = None
     caps: Capabilities = Capabilities()
     storage_prefixes: Optional[dict] = None
@@ -62,8 +63,8 @@ class PocketBookDevice:
             ('Database', self.db_path),
             ('Explorer version', str(self.explorer_version)),
             ('Schema version', str(self.caps.db_version)),
-            ('Profile', '%s (id %s)' % (self.profile_name or 'default',
-                                        self.profile_id)),
+            ('Profile', 'unknown' if self.profile_id is None else
+             '%s (id %s)' % (self.profile_name or 'default', self.profile_id)),
             ('CoolReader history', self.cr3hist_path or 'not present'),
         ]
         return lines
@@ -162,37 +163,39 @@ def probe_prefix(main_prefix, card_prefix=None, driver_name=''):
 
 
 def resolve_profile_id(conn, caps, profile_name):
-    """Which ``profiles.id`` the reading state belongs to.
-
-    Order: the profile named by ``.current.lnk``; else the only profile row
-    when there is exactly one; else 1.
-    """
-    if not caps.has_profiles:
+    """Refuse to guess when a row is profile-specific."""
+    if not caps.has_profile_key:
         return 1
-    if profile_name:
-        row = conn.execute('SELECT id FROM profiles WHERE name = ?',
-                           (profile_name,)).fetchone()
-        if row is not None:
-            return int(row[0])
-        debug('profile %r not found in the profiles table' % profile_name)
+    if not caps.has_profiles:
+        raise PluginError('Cannot identify the reader profile.',
+                          'Reading state has a profile key but the profiles '
+                          'table is missing or incomplete.')
     rows = conn.execute('SELECT id, name FROM profiles ORDER BY id').fetchall()
-    if len(rows) == 1:
+    if len(rows) == 1 and not profile_name:
         return int(rows[0][0])
-    debug('%d profiles and no usable .current.lnk; defaulting to 1' % len(rows))
-    return 1
+    matches = [row for row in rows if profile_name and row[1] == profile_name]
+    if len(matches) == 1:
+        return int(matches[0][0])
+    raise PluginError('Cannot identify the active PocketBook profile.',
+                      'Select a profile on the reader and reconnect it. '
+                      'The plugin could not match the active profile to '
+                      'exactly one entry in the reader database.')
 
 
 def complete_from_db(device, conn):
-    """Attach capabilities and the resolved profile id, read from *conn*."""
+    """Attach capabilities and resolve the current profile on every read."""
     caps = introspect(conn)
-    profile_id = resolve_profile_id(conn, caps, device.profile_name)
-    name = device.profile_name
-    if name is None and caps.has_profiles:
-        row = conn.execute('SELECT name FROM profiles WHERE id = ?',
-                           (profile_id,)).fetchone()
-        if row is not None:
+    name = read_current_profile_name(device.main_prefix)
+    profile_id = resolve_profile_id(conn, caps, name)
+    shared = False
+    if caps.has_profiles:
+        shared = conn.execute('SELECT COUNT(*) FROM profiles').fetchone()[0] > 1
+        if name is None:
+            row = conn.execute('SELECT name FROM profiles WHERE id = ?',
+                               (profile_id,)).fetchone()
             name = row[0]
-    return replace(device, caps=caps, profile_id=profile_id, profile_name=name)
+    return replace(device, caps=caps, profile_id=profile_id,
+                   profile_name=name, shared_profiles=shared)
 
 
 def describe_path(prefix, driver_name='manual'):
@@ -220,7 +223,13 @@ def with_capabilities(device):
         return None
     try:
         with dbmod.WorkingCopy(device.db_path) as copy:
-            return complete_from_db(device, copy.conn)
+            try:
+                return complete_from_db(device, copy.conn)
+            except PluginError as err:
+                # Restore still needs the schema checks when the active
+                # profile is unknown. Sync resolves it again before planning.
+                debug('could not resolve profile: %s' % err)
+                return replace(device, caps=introspect(copy.conn), profile_id=None)
     except Exception as err:
         debug('could not read capabilities from %s: %s'
               % (device.db_path, err))

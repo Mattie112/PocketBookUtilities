@@ -78,14 +78,24 @@ class SyncStateStore:
         return False
 
     # -- reading --------------------------------------------------------
-    def load(self, library, serial):
+    def load(self, library, serial, profile_id=None):
         """``{(calibre_id, field): (device_value, calibre_value)}``."""
+        prefix = '' if profile_id is None else 'profile/%d/' % profile_id
         out = {}
         for row in self.conn.execute(
                 'SELECT calibre_id, field, device_json, calibre_json '
                 'FROM sync_state WHERE library = ? AND serial = ?',
                 (library, serial)):
-            out[(row['calibre_id'], row['field'])] = (
+            # Shelves belong to the whole device. Only single-profile
+            # readers may reuse the old, unqualified reading history.
+            key = row['field']
+            if key != 'collections':
+                if not key.startswith(prefix):
+                    continue
+                key = key[len(prefix):]
+                if '/' in key:
+                    continue
+            out[(row['calibre_id'], key)] = (
                 _loads(row['device_json']), _loads(row['calibre_json']))
         debug('loaded %d remembered field states' % len(out))
         return out
@@ -97,14 +107,19 @@ class SyncStateStore:
         return int(row[0]) if row else 0
 
     # -- writing --------------------------------------------------------
-    def record(self, library, serial, entries, timestamp=None):
+    def record(self, library, serial, entries, timestamp=None, profile_id=None):
         """Remember the agreed values.
 
         *entries* is an iterable of ``(calibre_id, field, device_value,
         calibre_value)``.
         """
+        def scoped(field):
+            if profile_id is None or field == 'collections':
+                return field
+            return 'profile/%d/%s' % (profile_id, field)
+
         rows = [
-            (library, serial, int(calibre_id), field,
+            (library, serial, int(calibre_id), scoped(field),
              _dumps(device_value), _dumps(calibre_value), timestamp or 0)
             for calibre_id, field, device_value, calibre_value in entries
         ]

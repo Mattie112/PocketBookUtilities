@@ -331,7 +331,8 @@ class PocketBookUtilitiesAction(InterfaceAction):
         """
         needed = self._fields_needing_columns()
         result = columns_mod.ensure_columns_for_gui(
-            self.gui, reuse_existing=True, only_fields=needed)
+            self.gui, reuse_existing=True, only_fields=needed,
+            reserved=self.settings().get('columns', {}).values())
         if self.device is not None:
             mapping = {field: lookup for field, lookup
                        in self.settings().get('columns', {}).items()
@@ -383,7 +384,8 @@ class PocketBookUtilitiesAction(InterfaceAction):
         try:
             planned = columns_mod.plan_setup(
                 self.gui.library_view.model().db,
-                only_fields=self._fields_needing_columns())
+                only_fields=self._fields_needing_columns(),
+                reserved=self.settings().get('columns', {}).values())
             preview = columns_mod.describe_plan(planned)
             ready = all(item.action == 'reuse' for item in planned)
         except Exception as err:
@@ -427,16 +429,17 @@ class PocketBookUtilitiesAction(InterfaceAction):
         first sync after setup would fail part-way through writing.
         """
         api = self.gui.current_db.new_api
-        known = set(api.field_metadata.custom_field_keys())
-        missing = sorted({lookup for lookup
-                          in settings.get('columns', {}).values()
-                          if lookup and lookup not in known})
+        required = columns_mod.validate_mapping(settings)
+        missing = sorted(required.difference(api.field_metadata.custom_field_keys()))
         if missing:
             raise PluginError(
                 'calibre has not loaded the new columns yet.',
                 'Restart calibre, then sync again.\n\nWaiting for: %s\n\n'
                 'The columns exist in the library already; calibre only '
                 'picks up new columns when it starts.' % ', '.join(missing))
+
+        columns_mod.validate_mapping(
+            settings, columns_mod.current_custom_columns(self.gui.current_db))
 
     def _run_sync(self, mode, restrict_to, dry_run, only_fields=None,
                   on_connect=None):
@@ -469,8 +472,9 @@ class PocketBookUtilitiesAction(InterfaceAction):
                 self._status('Backup restored. Run a manual sync to review the reader.')
                 return None
 
-            full_manual = (not automatic and not dry_run
-                           and restrict_to is None and only_fields is None)
+            full_manual = (not automatic and not dry_run and mode is Mode.MERGE
+                           and restrict_to is None and only_fields is None
+                           and not plan.unresolved)
             if plan.is_empty:
                 if not dry_run:
                     context.remember()
@@ -478,6 +482,9 @@ class PocketBookUtilitiesAction(InterfaceAction):
                     return error_dialog(
                         self.gui, 'Collections template failed',
                         runner.describe_collection_errors(plan.errors), show=True)
+                if plan.unresolved:
+                    return TextReportDialog(self.gui, 'Unresolved differences',
+                                            plan.unresolved_message()).exec()
                 if full_manual:
                     context.finish_restore_review()
                 if automatic:
@@ -497,12 +504,12 @@ class PocketBookUtilitiesAction(InterfaceAction):
             # An automatic run always shows whatever the split held back;
             # that is the whole point of holding it back. A manual run shows
             # everything unless the user turned review off.
-            show_review = needs_review and (
+            show_review = plan.unresolved or (needs_review and (
                 dry_run or automatic
                 or settings.get('always_review', True)
                 or plan.errors
                 or any(change.requires_review or not change.selected
-                       or not change.link.is_trusted for change in needs_review))
+                       or not change.link.is_trusted for change in needs_review)))
 
             if show_review:
                 dialog = ChangeReviewDialog(
@@ -774,8 +781,7 @@ class PocketBookUtilitiesAction(InterfaceAction):
                 or current.db_path != device.db_path):
             raise PluginError('The reader changed while choosing a backup.',
                               'Open Restore a backup again for the current reader.')
-        runner.make_backup(current, keep=99)     # safety net first
-        runner.restore_backup(current, selected['path'])
+        runner.restore_with_safety_backup(current, selected['path'])
         info_dialog(self.gui, 'Backup restored',
                     'The device database was restored from %s.\n\n'
                     'Eject the reader before unplugging it.'
