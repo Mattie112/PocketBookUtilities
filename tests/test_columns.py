@@ -6,8 +6,9 @@ Never touches the user's own library.
 import shutil
 import tempfile
 import unittest
+from unittest.mock import Mock
 
-from calibre_plugins.pocketbook_utilities import columns
+from calibre_plugins.pocketbook_utilities import columns, runner
 
 from base import needs_calibre_db
 
@@ -301,9 +302,9 @@ class TestPlanMatchesWhatHappens(unittest.TestCase):
 class TestCalibreFieldNames(unittest.TestCase):
     """Field names the plugin passes to all_field_for must be fetchable.
 
-    'title_sort' appears in field_metadata but raises KeyError from
-    all_field_for, so the metadata push crashed on its first real use
-    whatever the user had ticked.
+    Older calibre versions list 'title_sort' in field_metadata but raise
+    KeyError when asked for it through all_field_for. Use 'sort' across
+    versions, even when both names are accepted.
     """
 
     FIELDS = ('title', 'sort', 'authors', 'author_sort', 'series',
@@ -328,16 +329,19 @@ class TestCalibreFieldNames(unittest.TestCase):
             with self.subTest(field=name):
                 api.all_field_for(name, [self.book_id])
 
-    def test_title_sort_is_spelled_sort(self):
+    def test_sort_returns_the_title_sort_key(self):
         api = self.db.new_api
         self.assertEqual(api.all_field_for('sort', [self.book_id])
                          [self.book_id], 'Test Book, A')
-        with self.assertRaises(KeyError):
-            api.all_field_for('title_sort', [self.book_id])
 
-    def test_the_action_does_not_ask_for_title_sort(self):
-        import os
-        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        with open(os.path.join(root, 'action.py'), encoding='utf-8') as fh:
-            source = fh.read()
-        self.assertNotIn("all_field_for('title_sort'", source)
+    def test_metadata_reads_sort_as_title_sort(self):
+        gui = Mock()
+        read = gui.current_db.new_api.all_field_for
+        read.side_effect = self.db.new_api.all_field_for
+
+        metadata = runner.read_calibre_metadata(gui, [self.book_id])
+
+        fields = [call.args[0] for call in read.call_args_list]
+        self.assertIn('sort', fields)
+        self.assertNotIn('title_sort', fields)
+        self.assertEqual(metadata[self.book_id]['title_sort'], 'Test Book, A')
