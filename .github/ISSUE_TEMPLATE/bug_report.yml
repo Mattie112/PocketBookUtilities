@@ -1,0 +1,81 @@
+name: Bug report
+description: Something fails, or does something you did not expect
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. The [troubleshooting page](https://github.com/Mattie112/PocketBookUtilities/wiki/Troubleshooting) covers the common problems.
+
+        This issue is public. Please remove serial numbers, and any book titles or file paths you would rather not share.
+
+  - type: input
+    id: model
+    attributes:
+      label: PocketBook model
+      placeholder: PocketBook 626 Touch Lux 3
+    validations:
+      required: true
+
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+      description: Shown in the reader's own settings, in the device information.
+    validations:
+      required: true
+
+  - type: input
+    id: plugin-version
+    attributes:
+      label: PocketBook Utilities version
+      description: Shown in calibre under Preferences, Plugins. For a test build, give the zip's file name.
+      placeholder: 0.0.5
+    validations:
+      required: true
+
+  - type: input
+    id: calibre-version
+    attributes:
+      label: calibre version
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >-
+        With the reader connected, open the plugin's settings, go to the
+        Advanced tab, click "Copy diagnostics to the clipboard" and paste the
+        result here.
+      render: text
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Error message or log
+      description: >-
+        For a crash: tick "Write diagnostic messages to the log" on the
+        Advanced tab, start calibre with `calibre-debug -g`, reproduce the
+        problem and paste the output.
+      render: text

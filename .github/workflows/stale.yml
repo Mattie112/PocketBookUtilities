@@ -1,0 +1,42 @@
+name: Close issues waiting for info
+
+# Only touches issues that carry the needs-info label, which is added by hand
+# when a report cannot be acted on without an answer. Everything else stays
+# open however quiet it gets: a bug does not go away by being old.
+#
+# Take the label off once the answer is in. A reply only removes "stale" and
+# restarts the clock, it does not remove needs-info.
+
+on:
+  schedule:
+    - cron: '30 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  # actions: write is for the action's own saved state, which it replaces
+  # on every run.
+  actions: write
+  issues: write
+  pull-requests: read
+
+jobs:
+  stale:
+    name: Ask, then close
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/stale@v11
+        with:
+          only-labels: needs-info
+          stale-issue-label: stale
+          days-before-issue-stale: 30
+          days-before-issue-close: 14
+          # -1 means never: pull requests are left alone.
+          days-before-pr-stale: -1
+          days-before-pr-close: -1
+          stale-issue-message: >
+            Is this still relevant? We need the information asked for above
+            to continue. Without a reply, this issue will be closed in 14
+            days.
+          close-issue-message: >
+            Closed because we did not hear back. If this is still a problem,
+            leave a comment and we can reopen it.
